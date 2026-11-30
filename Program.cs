@@ -45,7 +45,7 @@ sealed class BotForm : Form
         finally { Key(Ctrl, true); }
     }
     readonly TextBox message = new() { Multiline = true, Height = 100, Dock = DockStyle.Top, Text = "Скуплю артефакты и ресурсы. Цены в ЛС!" };
-    readonly NumericUpDown interval = new() { Minimum = 60, Maximum = 3600, Value = 120, Dock = DockStyle.Top };
+    readonly NumericUpDown interval = new() { Minimum = 1, Maximum = 3600, Value = 120, Dock = DockStyle.Top };
     readonly Label status = new() { AutoSize = false, Height = 70, Dock = DockStyle.Top, Text = "Открой игру и нажми F6 для запуска." };
     readonly System.Windows.Forms.Timer timer = new();
     CancellationTokenSource? run;
@@ -59,7 +59,7 @@ sealed class BotForm : Form
         stop.Click += (_, _) => Stop("Остановлено.");
         panel.Controls.Add(stop); panel.Controls.Add(status);
         panel.Controls.Add(new Label { Text = "F6 — запуск в игре | F7 — стоп | F8 — выход", Dock = DockStyle.Top, Height = 30 });
-        panel.Controls.Add(interval); panel.Controls.Add(new Label { Text = "Интервал (секунды)", Dock = DockStyle.Top, Height = 24 });
+        panel.Controls.Add(interval); panel.Controls.Add(new Label { Text = "Пауза после отправки (секунды)", Dock = DockStyle.Top, Height = 24 });
         panel.Controls.Add(message); panel.Controls.Add(new Label { Text = "Текст объявления", Dock = DockStyle.Top, Height = 24 });
         timer.Tick += async (_, _) => await SendMessageAsync();
     }
@@ -84,7 +84,7 @@ sealed class BotForm : Form
         var window = GetForegroundWindow();
         if (window == IntPtr.Zero || window == Handle || string.IsNullOrWhiteSpace(message.Text)) { status.Text = "Задай текст, открой окно игры и нажми F6."; return; }
         target = window; run = new CancellationTokenSource(); message.Enabled = interval.Enabled = false;
-        timer.Interval = (int)interval.Value * 1000; timer.Start();
+        timer.Interval = (int)interval.Value * 1000;
         await SendMessageAsync();
     }
     void Stop(string reason)
@@ -99,7 +99,7 @@ sealed class BotForm : Form
     async Task SendMessageAsync()
     {
         if (busy || run == null) return;
-        busy = true; var token = run.Token;
+        timer.Stop(); busy = true; var token = run.Token;
         try
         {
             Check(token); Clipboard.SetText(message.Text.Trim());
@@ -110,6 +110,6 @@ sealed class BotForm : Form
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Stop(ex.Message); }
-        finally { busy = false; }
+        finally { busy = false; if (run != null && !token.IsCancellationRequested) timer.Start(); }
     }
 }
