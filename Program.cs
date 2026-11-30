@@ -1,0 +1,84 @@
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+static class Program
+{
+    [STAThread]
+    static void Main() { ApplicationConfiguration.Initialize(); Application.Run(new BotForm()); }
+}
+
+sealed class BotForm : Form
+{
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint key);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+    readonly TextBox message = new() { Multiline = true, Height = 100, Dock = DockStyle.Top, Text = "Скуплю артефакты и ресурсы. Цены в ЛС!" };
+    readonly NumericUpDown interval = new() { Minimum = 60, Maximum = 3600, Value = 120, Dock = DockStyle.Top };
+    readonly Label status = new() { AutoSize = false, Height = 70, Dock = DockStyle.Top, Text = "Открой игру и нажми F6 для запуска." };
+    readonly System.Windows.Forms.Timer timer = new();
+    CancellationTokenSource? run;
+    IntPtr target;
+    bool busy;
+    public BotForm()
+    {
+        Text = "STALZONE Bot — C#"; Width = 540; Height = 365; StartPosition = FormStartPosition.CenterScreen;
+        var panel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(14) }; Controls.Add(panel);
+        var stop = new Button { Text = "Остановить (F7)", Dock = DockStyle.Top, Height = 34 };
+        stop.Click += (_, _) => Stop("Остановлено.");
+        panel.Controls.Add(stop); panel.Controls.Add(status);
+        panel.Controls.Add(new Label { Text = "F6 — запуск в игре | F7 — стоп | F8 — выход", Dock = DockStyle.Top, Height = 30 });
+        panel.Controls.Add(interval); panel.Controls.Add(new Label { Text = "Интервал (секунды)", Dock = DockStyle.Top, Height = 24 });
+        panel.Controls.Add(message); panel.Controls.Add(new Label { Text = "Текст объявления", Dock = DockStyle.Top, Height = 24 });
+        timer.Tick += async (_, _) => await SendMessageAsync();
+    }
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        bool a = RegisterHotKey(Handle, 1, 0x4000, 0x75), b = RegisterHotKey(Handle, 2, 0x4000, 0x76), c = RegisterHotKey(Handle, 3, 0x4000, 0x77);
+        if (!(a && b && c)) { UnregisterHotKey(Handle,1); UnregisterHotKey(Handle,2); UnregisterHotKey(Handle,3); status.Text = "Горячие клавиши заняты. Закрой другие программы и перезапусти бот."; }
+    }
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        Stop("Остановлено."); for (int i=1;i<=3;i++) UnregisterHotKey(Handle,i); base.OnHandleDestroyed(e);
+    }
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x0312) { switch (m.WParam.ToInt32()) { case 1: Start(); break; case 2: Stop("Остановлено."); break; case 3: Close(); break; } }
+        base.WndProc(ref m);
+    }
+    async void Start()
+    {
+        if (run != null || busy) return;
+        var window = GetForegroundWindow();
+        if (window == IntPtr.Zero || window == Handle || string.IsNullOrWhiteSpace(message.Text)) { status.Text = "Задай текст, открой окно игры и нажми F6."; return; }
+        target = window; run = new CancellationTokenSource(); message.Enabled = interval.Enabled = false;
+        timer.Interval = (int)interval.Value * 1000; timer.Start();
+        await SendMessageAsync();
+    }
+    void Stop(string reason)
+    {
+        timer.Stop(); var old = run; run = null; old?.Cancel(); old?.Dispose(); message.Enabled = interval.Enabled = true; status.Text = reason;
+    }
+    void Check(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!IsWindow(target) || GetForegroundWindow() != target) throw new InvalidOperationException("Окно изменилось. Автоотправка остановлена.");
+    }
+    async Task SendMessageAsync()
+    {
+        if (busy || run == null) return;
+        busy = true; var token = run.Token;
+        try
+        {
+            Check(token); Clipboard.SetText(message.Text.Trim());
+            Check(token); SendKeys.SendWait("{ENTER}"); await Task.Delay(300, token);
+            Check(token); SendKeys.SendWait("^v"); await Task.Delay(300, token);
+            Check(token); SendKeys.SendWait("{ENTER}");
+            status.Text = $"Последняя попытка отправки: {DateTime.Now:HH:mm:ss}. Интервал: {interval.Value} сек.";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Stop(ex.Message); }
+        finally { busy = false; }
+    }
+}

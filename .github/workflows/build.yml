@@ -2,7 +2,7 @@ name: Build Windows EXE
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -13,21 +13,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - run: dotnet publish StashAssistant.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+      - name: Publish Windows executable
+        run: dotnet publish StalzoneBot.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o publish
       - uses: actions/upload-artifact@v4
         with:
-          name: StashAssistant-Windows-x64
-          path: publish/StashAssistant.exe
-          if-no-files-found: error
-      - name: Build installer
-        shell: pwsh
-        run: |
-          choco install innosetup --no-progress -y
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: StashAssistant-Installer-x64
-          path: installer-output/StashAssistant-Setup-x64.exe
+          name: StalzoneBot-win-x64
+          path: publish/StalzoneBot.exe
           if-no-files-found: error

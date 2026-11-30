@@ -1,9 +1,4 @@
 bin/
 obj/
 publish/
-*.user
-settings.json
-installer-output/
-profiles/
-hotkey.txt
-diagnostics.log*
+.vs/
