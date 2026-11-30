@@ -19,3 +19,15 @@ jobs:
           name: StashAssistant-Windows-x64
           path: publish/StashAssistant.exe
           if-no-files-found: error
+      - name: Build installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StashAssistant-Installer-x64
+          path: installer-output/StashAssistant-Setup-x64.exe
+          if-no-files-found: error
