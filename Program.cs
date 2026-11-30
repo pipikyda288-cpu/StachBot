@@ -13,6 +13,37 @@ sealed class BotForm : Form
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern uint SendInput(uint count, INPUT[] inputs, int size);
+    [StructLayout(LayoutKind.Sequential)]
+    struct INPUT { public uint type; public InputUnion data; }
+    [StructLayout(LayoutKind.Explicit)]
+    struct InputUnion {
+        [FieldOffset(0)] public KEYBDINPUT keyboard;
+        [FieldOffset(0)] public MOUSEINPUT mouse;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct KEYBDINPUT { public ushort vk, scan; public uint flags, time; public UIntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MOUSEINPUT { public int dx, dy; public uint mouseData, flags, time; public UIntPtr extra; }
+    static void Key(ushort vk, bool up = false)
+    {
+        var input = new INPUT { type = 1, data = new InputUnion { keyboard = new KEYBDINPUT { vk = vk, flags = up ? 2u : 0u } } };
+        if (SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>()) != 1)
+            throw new InvalidOperationException("Windows не приняла нажатие клавиши (SendInput).");
+    }
+    async Task PasteAsync(CancellationToken token)
+    {
+        const ushort Ctrl = 0xA2, V = 0x56;
+        Check(token); Key(Ctrl);
+        try {
+            await Task.Delay(150, token); Check(token); Key(V);
+            try { await Task.Delay(100, token); }
+            finally { Key(V, true); }
+            await Task.Delay(100, token);
+        }
+        finally { Key(Ctrl, true); }
+    }
     readonly TextBox message = new() { Multiline = true, Height = 100, Dock = DockStyle.Top, Text = "Скуплю артефакты и ресурсы. Цены в ЛС!" };
     readonly NumericUpDown interval = new() { Minimum = 60, Maximum = 3600, Value = 120, Dock = DockStyle.Top };
     readonly Label status = new() { AutoSize = false, Height = 70, Dock = DockStyle.Top, Text = "Открой игру и нажми F6 для запуска." };
@@ -72,8 +103,8 @@ sealed class BotForm : Form
         try
         {
             Check(token); Clipboard.SetText(message.Text.Trim());
-            Check(token); SendKeys.SendWait("{ENTER}"); await Task.Delay(300, token);
-            Check(token); SendKeys.SendWait("^v"); await Task.Delay(300, token);
+            Check(token); SendKeys.SendWait("{ENTER}"); await Task.Delay(500, token);
+            Check(token); await PasteAsync(token); await Task.Delay(500, token);
             Check(token); SendKeys.SendWait("{ENTER}");
             status.Text = $"Последняя попытка отправки: {DateTime.Now:HH:mm:ss}. Интервал: {interval.Value} сек.";
         }
