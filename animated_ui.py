@@ -4,7 +4,7 @@ from tkinter import ttk, font, messagebox
 from PIL import Image, ImageDraw, ImageTk, ImageColor
 import numpy as np
 
-DEFAULT_VISUAL = dict(font='Segoe UI Variable Text', size=11, accent='Фиолетовый', motion=True, speed='Медленно', glass=True, radius='Мягкие')
+DEFAULT_VISUAL = dict(font='Segoe UI Variable Text', size=11, accent='Фиолетовый', motion=True, speed='Медленно', glass=True, radius='Мягкие', performance='Экономичный')
 COLORS={'Фиолетовый':'#9B6DFF','Лавандовый':'#B08BFF','Индиго':'#7681FF','Аметист':'#C06DCC'}
 
 def mix(a,b,t):
@@ -22,7 +22,7 @@ class VisualSettings:
         self.families=sorted(set(font.families(root)))
         if not isinstance(d['font'],str) or d['font'] not in self.families: d['font']=next((f for f in ('Segoe UI Variable Text','Segoe UI','DejaVu Sans','Arial') if f in self.families),'TkDefaultFont')
         if type(d['size']) is not int or not 9<=d['size']<=13:d['size']=11
-        for k,options in [('accent',COLORS),('speed',('Медленно','Средне','Быстро')),('radius',('Мягкие','Сильные','Малые'))]:
+        for k,options in [('accent',COLORS),('speed',('Медленно','Средне','Быстро')),('radius',('Мягкие','Сильные','Малые')),('performance',('Экономичный','Плавный','Статичный'))]:
             if not isinstance(d[k],str) or d[k] not in options:d[k]=DEFAULT_VISUAL[k]
         for k in ('motion','glass'):
             if type(d[k]) is not bool:d[k]=True
@@ -34,7 +34,7 @@ class VisualSettings:
         ttk.Label(page,text='Персонализация',style='Section.TLabel').pack(anchor='w')
         ttk.Label(page,text='Изменения видны сразу. Настройки оформления сохраняются отдельно.',style='Muted.TLabel').pack(anchor='w',pady=(4,15))
         grid=ttk.Frame(page); grid.pack(fill='x'); grid.columnconfigure(1,weight=1)
-        for i,(k,label,values) in enumerate([('font','Шрифт',self.families),('size','Размер текста',list(range(9,14))),('accent','Акцент',list(COLORS)),('radius','Скругление',['Малые','Мягкие','Сильные']),('speed','Скорость градиента',['Медленно','Средне','Быстро'])]):
+        for i,(k,label,values) in enumerate([('font','Шрифт',self.families),('size','Размер текста',list(range(9,14))),('accent','Акцент',list(COLORS)),('radius','Скругление',['Малые','Мягкие','Сильные']),('speed','Скорость градиента',['Медленно','Средне','Быстро']),('performance','Производительность',['Экономичный','Плавный','Статичный'])]):
             ttk.Label(grid,text=label).grid(row=i,column=0,sticky='w',pady=6,padx=(0,20))
             ttk.Combobox(grid,textvariable=self.v[k],values=values,state='readonly',width=26).grid(row=i,column=1,sticky='w',pady=6)
         ttk.Checkbutton(page,text='Анимация градиента',variable=self.v['motion']).pack(anchor='w',pady=(12,4))
@@ -66,21 +66,56 @@ class VisualSettings:
         for k,v in DEFAULT_VISUAL.items():self.v[k].set(v if k!='font' or v in self.families else next((f for f in ('Segoe UI','DejaVu Sans','Arial') if f in self.families),'TkDefaultFont'))
 
 class Aurora(tk.Canvas):
+    """Cache geometry and keep a single Tk image. Suspend rendering when inactive."""
     def __init__(self,parent,title,bg,visual):
         super().__init__(parent,height=128,bg=bg,highlightthickness=0,bd=0)
-        self.title,self.bg,self.visual=title,bg,visual;self.epoch=time.monotonic();self.photo=None;self.size=None;self.job=None;self.last=None
-        self.image_id=self.create_image(0,0,anchor='nw');self.sub=self.create_text(30,24,anchor='nw',text='STALZONE   /   РАБОЧАЯ ПАНЕЛЬ',fill='#B9A8D7');self.title_id=self.create_text(30,53,anchor='nw',text=title.get(),fill='#ECE5F7');self.trace=title.trace_add('write',lambda *_:self.itemconfigure(self.title_id,text=title.get()));self.bind('<Destroy>',self.cleanup,add='+');self.restyle();self.tick()
+        self.title,self.bg,self.visual=title,bg,visual
+        self.epoch=time.monotonic(); self.photo=None; self.job=None; self.last=None
+        self.geometry_key=None; self.paused=False; self.rendered_frames=0
+        self.x=np.linspace(0,1,192,dtype=np.float32)[None,:]
+        self.y=np.linspace(0,1,40,dtype=np.float32)[:,None]
+        self.gloss=np.exp(-self.y*7)[...,None]*9
+        self.image_id=self.create_image(0,0,anchor='nw')
+        self.sub=self.create_text(30,24,anchor='nw',text='STALZONE   /   РАБОЧАЯ ПАНЕЛЬ',fill='#B9A8D7')
+        self.title_id=self.create_text(30,53,anchor='nw',text=title.get(),fill='#ECE5F7')
+        self.trace=title.trace_add('write',lambda *_:self.itemconfigure(self.title_id,text=title.get()))
+        self.bind('<Destroy>',self.cleanup,add='+'); self.restyle(); self.tick()
     def restyle(self):
-        f=self.visual.get('font');n=self.visual.get('size');self.itemconfigure(self.sub,font=(f,n-1,'bold'));self.itemconfigure(self.title_id,font=(f,n+13,'bold'));self.last=None
+        f=self.visual.get('font'); n=self.visual.get('size')
+        self.itemconfigure(self.sub,font=(f,n-1,'bold')); self.itemconfigure(self.title_id,font=(f,n+13,'bold')); self.last=None
+    def set_paused(self,value):
+        self.paused=bool(value)
     def tick(self):
+        delay=300
         if self.winfo_viewable():
-            w,h=self.winfo_width(),self.winfo_height(); motion=self.visual.get('motion'); key=(w,h,self.visual.get('accent'),self.visual.get('glass'),self.visual.get('radius'))
+            w,h=self.winfo_width(),self.winfo_height()
+            mode=self.visual.get('performance')
+            motion=self.visual.get('motion') and mode!='Статичный' and not self.paused
+            key=(w,h,self.visual.get('accent'),self.visual.get('glass'),self.visual.get('radius'))
+            delay=83 if mode=='Экономичный' else 40 if mode=='Плавный' else 300
+            if not motion: delay=300
             if w>2 and h>2 and (motion or key!=self.last):
-                self.last=key; t=(time.monotonic()-self.epoch)*2*math.pi/({'Медленно':24,'Средне':15,'Быстро':8}[self.visual.get('speed')]) if motion else 0
-                x=np.linspace(0,1,256)[None,:];y=np.linspace(0,1,64)[:,None]; a=np.exp(-((x-(.23+.12*math.sin(t)))**2/.13+(y-.18)**2/.55));b=np.exp(-((x-(.80+.10*math.cos(t)))**2/.12+(y-.85)**2/.6)); tint=np.array(ImageColor.getrgb(COLORS[key[2]])); rgb=np.array([13.,9.,20.])+a[...,None]*tint*.38+b[...,None]*tint*.25
-                if key[3]:rgb+=np.exp(-y*7)[...,None]*9
-                im=Image.fromarray(np.clip(rgb,0,255).astype('uint8')).resize((w,h),Image.Resampling.BILINEAR); mask=Image.new('L',(w*2,h*2));r={'Малые':12,'Мягкие':20,'Сильные':28}[key[4]];ImageDraw.Draw(mask).rounded_rectangle((0,0,w*2-1,h*2-1),radius=r*2,fill=255); mask=mask.resize((w,h),Image.Resampling.LANCZOS); self.photo=ImageTk.PhotoImage(Image.composite(im,Image.new('RGB',(w,h),self.bg),mask),master=self);self.itemconfigure(self.image_id,image=self.photo)
-        self.job=self.after(40,self.tick)
+                geom=(w,h,key[4])
+                if geom!=self.geometry_key:
+                    mask=Image.new('L',(w*2,h*2)); r={'Малые':12,'Мягкие':20,'Сильные':28}[key[4]]
+                    ImageDraw.Draw(mask).rounded_rectangle((0,0,w*2-1,h*2-1),radius=r*2,fill=255)
+                    self.mask=mask.resize((w,h),Image.Resampling.LANCZOS)
+                    self.base=Image.new('RGB',(w,h),self.bg)
+                    self.geometry_key=geom
+                t=(time.monotonic()-self.epoch)*2*math.pi/({'Медленно':24,'Средне':15,'Быстро':8}[self.visual.get('speed')])
+                x,y=self.x,self.y
+                a=np.exp(-((x-(.23+.12*math.sin(t)))**2/.13+(y-.18)**2/.55))
+                b=np.exp(-((x-(.80+.10*math.cos(t)))**2/.12+(y-.85)**2/.6))
+                tint=np.array(ImageColor.getrgb(COLORS[key[2]]),dtype=np.float32)
+                rgb=np.array([13.,9.,20.],dtype=np.float32)+a[...,None]*tint*.38+b[...,None]*tint*.25
+                if key[3]:rgb+=self.gloss
+                im=Image.fromarray(np.clip(rgb,0,255).astype('uint8')).resize((w,h),Image.Resampling.BILINEAR)
+                frame=Image.composite(im,self.base,self.mask)
+                if self.photo is None or self.photo.width()!=w or self.photo.height()!=h:
+                    self.photo=ImageTk.PhotoImage(frame,master=self); self.itemconfigure(self.image_id,image=self.photo)
+                else:self.photo.paste(frame)
+                self.last=key; self.rendered_frames+=1
+        self.job=self.after(delay,self.tick)
     def cleanup(self,event):
         if event.widget is self:
             if self.job is not None:self.after_cancel(self.job)

@@ -27,7 +27,7 @@ DEFAULT={'mode':'images','confidence':0.85,'delay':1.0,'timeout':60,'open_key':'
 class App:
     ACTIONS={'click':'Нажать кнопку по скриншоту','find':'Найти изображение','open':'Открыть тайник','loot':'Собрать лут','press':'Нажать клавишу','hold':'Удерживать клавишу','wait':'Ожидание'}
     def __init__(self,root):
-        self.root=root; root.title('Stash Assistant 17.0 · STALZONE'); root.geometry('1280x880'); root.minsize(1160,800)
+        self.root=root; root.title('Stash Assistant 18.0 · STALZONE'); root.geometry('1280x880'); root.minsize(1160,800)
         self.closing=False; self.stop=threading.Event(); self.worker=None; self.events=queue.Queue(); self.steps=[]; self.deadline=None; self.cycles=0; self.phase='Готов к запуску'
         self.vars={k:tk.BooleanVar(value=v) if isinstance(v,bool) else tk.StringVar(value=str(v)) for k,v in DEFAULT.items() if k!='steps'}
         bg='#09070D'; panel='#131019'; fg='#F3EEFB'; muted='#9F93B8'; accent='#9B6DFF'
@@ -60,7 +60,7 @@ class App:
         sidebar=ttk.Frame(outer,style='Side.TFrame',padding=(18,20)); sidebar.pack(side='left',fill='y'); sidebar.configure(width=248); sidebar.pack_propagate(False)
         brand=ttk.Frame(sidebar,style='Side.TFrame'); brand.pack(fill='x',pady=(2,18))
         ttk.Label(brand,text='Stash Assistant',style='Brand.TLabel').pack(anchor='w',padx=10)
-        ttk.Label(brand,text='STALZONE  /  v17.0',style='Side.TLabel').pack(anchor='w',padx=10,pady=(3,0))
+        ttk.Label(brand,text='STALZONE  /  v18.0',style='Side.TLabel').pack(anchor='w',padx=10,pady=(3,0))
         ttk.Separator(sidebar).pack(fill='x',pady=(0,18))
         ttk.Label(sidebar,text='НАВИГАЦИЯ',style='Side.TLabel',font=('Segoe UI',8)).pack(anchor='w',padx=10,pady=(0,8))
         shell=ttk.Frame(outer,padding=(26,22)); shell.pack(side='left',fill='both',expand=True)
@@ -69,7 +69,7 @@ class App:
         top.columnconfigure(0,weight=5)
         top.columnconfigure(1,weight=3)
         header=ttk.Frame(top); header.grid(row=0,column=0,sticky='nsew',padx=(0,14))
-        hero=Aurora(header,self.page_title,bg,self.visual); hero.pack(fill='x')
+        hero=Aurora(header,self.page_title,bg,self.visual); hero.pack(fill='x'); self.hero=hero
         controls_card=ttk.Frame(top,style='Card.TFrame',padding=(16,16)); controls_card.grid(row=0,column=1,sticky='nsew')
         ttk.Label(controls_card,text='УПРАВЛЕНИЕ',style='Card.TLabel').pack(anchor='w')
         ttk.Label(controls_card,text='Быстрый запуск цикла и аварийная остановка',style='Muted.TLabel',wraplength=260).pack(anchor='w',pady=(6,12))
@@ -125,14 +125,14 @@ class App:
         ttk.Label(settings,text='Заголовок окна игры').grid(row=9,column=0,sticky='w',pady=7); ttk.Entry(settings,textvariable=self.vars['window_title'],width=25).grid(row=9,column=1,sticky='ew',padx=16); ttk.Label(settings,text='Часть заголовка окна Windows',style='Muted.TLabel').grid(row=9,column=2,sticky='w')
         ttk.Checkbutton(settings,text='Повторять маршрут автоматически',variable=self.vars['repeat']).grid(row=7,column=0,columnspan=3,sticky='w',pady=15)
         ttk.Label(journal,text='Журнал выполнения',style='Section.TLabel').pack(anchor='w',pady=(4,10)); lf=ttk.Frame(journal); lf.pack(fill='both',expand=True); self.log=tk.Text(lf,height=9,state='disabled',bg='#14101B',fg=fg,insertbackground=fg,relief='flat',padx=12,pady=12,font=('Consolas',10),wrap='word'); ls=ttk.Scrollbar(lf,command=self.log.yview); self.log.configure(yscrollcommand=ls.set); ls.pack(side='right',fill='y'); self.log.pack(fill='both',expand=True)
-        footer=ttk.Frame(shell); footer.pack(fill='x',pady=(14,0)); ttk.Button(footer,text='Сохранить настройки',command=self.save).pack(side='left'); ttk.Button(footer,text='Загрузить настройки',command=self.load).pack(side='left',padx=8); ttk.Label(footer,text='STASH ASSISTANT  /  17.0',style='Muted.TLabel').pack(side='right')
+        footer=ttk.Frame(shell); footer.pack(fill='x',pady=(14,0)); ttk.Button(footer,text='Сохранить настройки',command=self.save).pack(side='left'); ttk.Button(footer,text='Загрузить настройки',command=self.load).pack(side='left',padx=8); ttk.Label(footer,text='STASH ASSISTANT  /  18.0',style='Muted.TLabel').pack(side='right')
         self.visual.build(appearance, hero, self.log)
         self.listener=None
         try:
             self.listener=keyboard.Listener(on_press=self.hotkey); self.listener.start()
         except Exception:
             self.listener=None; self.events.put('Глобальная F8 недоступна; используйте кнопку остановки')
-        root.bind('<F8>',lambda e:self.halt()); root.after(100,self.poll); root.protocol('WM_DELETE_WINDOW',self.close)
+        root.bind('<F8>',lambda e:self.halt()); root.after(150,self.poll); root.protocol('WM_DELETE_WINDOW',self.close)
         if CONFIG.exists(): self.load(CONFIG)
         if not self.steps and not CONFIG.exists(): self.example()
     def notify(self,d,message):
@@ -159,6 +159,7 @@ class App:
             if at_bottom:self.log.see('end')
             self.log.configure(state='disabled')
         running=bool(self.worker and self.worker.is_alive()); deadline=self.deadline
+        self.hero.set_paused(running)
         remaining=max(0,int(deadline-time.monotonic()+0.999)) if deadline is not None else 0
         state=('●  Остановка…' if self.stop.is_set() else f'●  Меню: {remaining//60:02d}:{remaining%60:02d}' if deadline is not None else '●  '+self.phase) if running else '●  '+self.phase
         count=f'Шагов: {len(self.steps)}\nЦиклов: {self.cycles}'
@@ -167,7 +168,7 @@ class App:
             if var.get()!=value:var.set(value)
         for btn,value in ((self.start_btn,'disabled' if running or self.closing else 'normal'),(self.stop_btn,'normal' if running else 'disabled')):
             if str(btn.cget('state'))!=value:btn.configure(state=value)
-        self.root.after(100,self.poll)
+        self.root.after(150,self.poll)
     def selected(self):
         s=self.tree.selection(); return int(s[0]) if s else None
     def refresh(self):
