@@ -5,7 +5,7 @@ from PIL import Image, ImageDraw, ImageTk, ImageColor
 import numpy as np
 
 DEFAULT_VISUAL = dict(font='Segoe UI Variable Text', size=11, accent='Фиолетовый', motion=True, speed='Медленно', glass=True, radius='Мягкие')
-COLORS={'Фиолетовый':'#895ACB','Лавандовый':'#9B85C7','Индиго':'#7168C7','Аметист':'#A065B9'}
+COLORS={'Фиолетовый':'#9B6DFF','Лавандовый':'#B08BFF','Индиго':'#7681FF','Аметист':'#C06DCC'}
 
 def mix(a,b,t):
     a,b=ImageColor.getrgb(a),ImageColor.getrgb(b)
