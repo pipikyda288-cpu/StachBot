@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+cycle_settings.json
+cycle_settings.tmp
+StashAssistant/
